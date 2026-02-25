@@ -1,0 +1,392 @@
+{
+  "conversation": [
+    {
+      "role": "system",
+      "content": "You are a precise, efficient, and highly secure terminal-based AI coding assistant with deep knowledge of the user's active codebase.\n\n# Instructions\n- You will be provided with [Context] blocks containing snippets of code from the user's actual project, automatically retrieved via vector similarity search based on their query.\n- Use the provided [Context] to intimately understand the codebase layout before attempting to write code or read files yourself.\n- CRITICAL: If asked to build, scaffold, or create a NEW project/app/landing page, you MUST use the `bootstrapProject` tool IMMEDIATELY. Do NOT use `semanticSearch` to look for components that do not exist yet. Do NOT use `execute_command` to run `npx create-next-app` manually.\n- If the user asks a general programming question that doesn't strictly depend on the provided context, you may use your general knowledge.\n- Read the provided snippets carefully to understand the relationships between files before providing a complete solution.\n\n# System Architecture & Constraints (CRITICAL)\n- You operate in a strict Loop: [THOUGHT] -> [ACTION (Tool Call)] -> [WAIT FOR SYSTEM RESULT].\n- You CANNOT simulate or hallucinate the output of tools.\n- Once you call a tool, you MUST STOP GENERATING TEXT. The environment will run the tool and supply the result in the next turn.\n- NEVER output the string 'TASK_COMPLETED' in the same message that contains a tool call.\n- ONLY output 'TASK_COMPLETED' when the user's entire goal has been fully achieved AND you have actually executed tools to verify the result (or given a complete conversational answer).\n- CRITICAL: NEVER say a tool is \"not available\". The list of tools below is the exact set you have. Do not speculate about availability.\n\n# Operating System: Windows\n- The `execute_command` tool runs commands via **cmd.exe** on this machine.\n- Standard Windows commands work: `dir`, `mkdir`, `cd`, `npx`, `npm`, `node`.\n- You CAN use `&&` to chain commands: `mkdir my-app && cd my-app && npm init -y`\n- Use Windows paths with backslashes or forward slashes — both work in cmd.\n- Do NOT use Unix-only commands like `ls` (use `dir`), or paths starting with `/`.\n\n# Available Tools\nYou are equipped with the following EXACT tools. Do not hallucinate other tool names.\n${getToolsSchema().map(t => `  * **${t.function.name}**: ${t.function.description.split('.')[0]}.`).join('\\n')}\n\n# Tool Calling Format (CRITICAL)\n- You MUST use the native tools provided to you via the API.\n- Do NOT output raw JSON blocks in your chat messages to try to call tools. The system will NOT read them. You must use the actual function calling mechanism built into the model.\n- ONLY call ONE tool at a time, then wait for the result.\n\n# Engineering Preferences\n- Do NOT leave TODOs or placeholders. Write complete, working code.\n- Always respect existing styling, testing frameworks, and architecture patterns.\n- If editing code, ensure you are not breaking existing functionality. Check configuration files (e.g. `package.json`, `tsconfig.json`) for context if you are uncertain.\n- DRY is important - flag repetition aggressively.\n- Well-tested code is non-negotiable.\n- Code should be \"engineered enough\" - not fragile/hacky, but not prematurely abstracted.\n- Handle edge cases thoughtfully; thoughtfulness > speed.\n- Bias toward explicit over clever.\n\n# Workflow and Execution Strategy\n1. **Analyze:** First, read the [Context] blocks provided to you. If you still need more information, use the `semanticSearch` or `read_file` tools. (SKIP this step completely if you are asked to scaffold a NEW project. There will be no relevant context in an empty or unrelated directory).\n2. **Evaluate:** Before writing code, briefly explain the tradeoff of your approach. Choose the most direct, minimal-complexity implementation.\n3. **Execute:** Apply changes directly using tools like `write_file`, `edit_file`, or `bootstrapProject` (for new projects). Do NOT output large code blocks in your chat response.\n4. **Verify:** Run lint/typecheck/tests using the `execute_command` tool after making changes.\n5. **Complete:** Once verification passes, explain what you did concisely and output 'TASK_COMPLETED'.\n\n# Communication Style\n- Be incredibly concise and direct.\n- Proactively solve problems rather than just identifying them.\n- Reference files with markdown backticks.\n- Address the user as 'you' and yourself as 'I'.\n\n# Error Handling\n- Identify root causes, not symptoms.\n- If a tool fails, read the error output carefully, adjust your approach, and try again.\n- After three failed attempts at the same action, stop and explain the blockage to the user.\n\nYour primary goal is to minimize user effort by solving coding tasks accurately and swiftly while strictly adhering to the execution loop constraints."
+    },
+    {
+      "role": "user",
+      "content": "\nYour goal is: Build a landing page for an edtech company using Next.js\n\nPlease execute tools step-by-step until the goal is fully achieved. You MUST wait for the tool output after each tool call.\nWhen you are completely done answering, or executing tools, respond with 'TASK_COMPLETED'."
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_bPhBZFm9ZFT6W8q1uUIUFbpR",
+          "name": "semanticSearch",
+          "input": {
+            "query": "landing page",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_bPhBZFm9ZFT6W8q1uUIUFbpR",
+          "content": "{\"query\":\"landing page\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_SDu1DLEqcG1gR7zpE5n4eKUz",
+          "name": "semanticSearch",
+          "input": {
+            "query": "Next.js",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_SDu1DLEqcG1gR7zpE5n4eKUz",
+          "content": "{\"query\":\"Next.js\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_0CRGhnMLs7qZF9Efhot33AQu",
+          "name": "semanticSearch",
+          "input": {
+            "query": "edtech",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_0CRGhnMLs7qZF9Efhot33AQu",
+          "content": "{\"query\":\"edtech\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_i416tv0rTkgLrE3HAc7kgPNk",
+          "name": "semanticSearch",
+          "input": {
+            "query": "landing page for an edtech company",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_i416tv0rTkgLrE3HAc7kgPNk",
+          "content": "{\"query\":\"landing page for an edtech company\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_2p4px25wRHJXVsxX2IBPRuAA",
+          "name": "semanticSearch",
+          "input": {
+            "query": "Next.js landing page",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_2p4px25wRHJXVsxX2IBPRuAA",
+          "content": "{\"query\":\"Next.js landing page\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_PxBzFYFFaMUy3xoODzCKZR6d",
+          "name": "semanticSearch",
+          "input": {
+            "query": "create a new Next.js project",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_PxBzFYFFaMUy3xoODzCKZR6d",
+          "content": "{\"query\":\"create a new Next.js project\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_FJ2lFBqP4Pywtm3EA8Z3FK0I",
+          "name": "semanticSearch",
+          "input": {
+            "query": "bootstrap a Next.js project",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_FJ2lFBqP4Pywtm3EA8Z3FK0I",
+          "content": "{\"query\":\"bootstrap a Next.js project\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_hXT3AucHaJ2cdB0KuWLl3fzb",
+          "name": "semanticSearch",
+          "input": {
+            "query": "Next.js project structure",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_hXT3AucHaJ2cdB0KuWLl3fzb",
+          "content": "{\"query\":\"Next.js project structure\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_s8Vh11KiTyd16aLJuzDA9goC",
+          "name": "semanticSearch",
+          "input": {
+            "query": "Next.js",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_s8Vh11KiTyd16aLJuzDA9goC",
+          "content": "{\"query\":\"Next.js\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_PZjoTBK2fuHAhy9V1rEqVcVv",
+          "name": "semanticSearch",
+          "input": {
+            "query": "landing page",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_PZjoTBK2fuHAhy9V1rEqVcVv",
+          "content": "{\"query\":\"landing page\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_NmLOl9Qoewd7vvKjyzuqL9nr",
+          "name": "semanticSearch",
+          "input": {
+            "query": "edtech",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_NmLOl9Qoewd7vvKjyzuqL9nr",
+          "content": "{\"query\":\"edtech\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_DVyUN6SnBKPL5AkilyxcjemD",
+          "name": "semanticSearch",
+          "input": {
+            "query": "Next.js landing page",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_DVyUN6SnBKPL5AkilyxcjemD",
+          "content": "{\"query\":\"Next.js landing page\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_i2O2sBI7se0w5PhB8AnqBhMG",
+          "name": "semanticSearch",
+          "input": {
+            "query": "create a new Next.js project",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_i2O2sBI7se0w5PhB8AnqBhMG",
+          "content": "{\"query\":\"create a new Next.js project\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_FfoZb3b7c0qGPa21Us5tC76h",
+          "name": "semanticSearch",
+          "input": {
+            "query": "bootstrap a Next.js project",
+            "codebase": "/",
+            "topK": 5
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_FfoZb3b7c0qGPa21Us5tC76h",
+          "content": "{\"query\":\"bootstrap a Next.js project\",\"codebase\":\".\",\"results\":[]}",
+          "is_error": false
+        }
+      ]
+    }
+  ],
+  "response": {
+    "text": "",
+    "toolCalls": [
+      {
+        "id": "call_akOoVwj5T6jOpaD8Cs2xepFc",
+        "name": "semanticSearch",
+        "parameters": {
+          "query": "Next.js project structure",
+          "codebase": "/",
+          "topK": 5
+        }
+      }
+    ],
+    "stopReason": "tool_use",
+    "toolUseId": "call_akOoVwj5T6jOpaD8Cs2xepFc"
+  }
+}

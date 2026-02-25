@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+release/
+out/
+
+# Electron build artifacts
+*.exe
+*.blockmap
+win-unpacked/
+
+# Logs
+logs
+*.log
+
+# Environment files
+.env
+.env.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Forq embeddings
+.forq/
