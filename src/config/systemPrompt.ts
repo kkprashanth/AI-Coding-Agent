@@ -3,8 +3,11 @@
  * This file contains the system prompt text that is sent to the AI at the beginning of each conversation.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { Message } from '../types/messages';
 import { getToolsSchema } from '../tools';
+import { applyPromptAugmentations } from '../skills/loadSkills';
 
 /**
  * Loads the system prompt to be used in AI conversations

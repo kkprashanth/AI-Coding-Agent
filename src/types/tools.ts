@@ -3,6 +3,7 @@
  */
 
 import { Logger } from '../utils/logger';
+import { EventBus } from '../events/EventBus';
 
 /**
  * Context provided to tool executions
@@ -12,6 +13,8 @@ export interface ToolContext {
   cwd: string;
   /** Logger instance for recording tool actions */
   logger: Logger;
+  /** Optional event bus for emitting internal agent events */
+  eventBus?: EventBus;
 }
 
 /**

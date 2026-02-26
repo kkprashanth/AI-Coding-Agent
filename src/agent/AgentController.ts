@@ -17,7 +17,9 @@ import * as path from 'path';
 import { EventBus } from '../events/EventBus';
 import { TaskGraph, TaskNode, getRunnableNodes, isGraphCompleted } from '../planner/TaskGraph';
 import { GraphPlanner } from '../planner/GraphPlanner';
+import { applyPlannerDecorators } from '../skills/loadSkills';
 import { AdvancedContextEngine, EditorLocation } from '../context/AdvancedContextEngine';
+import { StrategyEngine } from '../strategy/StrategyEngine';
 
 export class AgentController {
     private state: AgentState;
@@ -37,6 +39,7 @@ export class AgentController {
         lastFailedToolSignatureByNode: Record<string, string | undefined>;
     };
     private contextEngine: AdvancedContextEngine;
+    private strategyEngine: StrategyEngine;
 
     constructor(
         toolContext: ToolContext,
@@ -64,6 +67,7 @@ export class AgentController {
             maxNodeRetries: 3,
             lastFailedToolSignatureByNode: {},
         };
+        this.strategyEngine = new StrategyEngine();
     }
 
     private getCurrentNode(): TaskNode | null {
@@ -77,7 +81,8 @@ export class AgentController {
 
     private updateNodeStatus(nodeId: string, status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled') {
         if (!this.loopState.taskGraph) return;
-        this.loopState.taskGraph = GraphPlanner.updateNodeStatus(
+        const DecoratedPlanner = applyPlannerDecorators(GraphPlanner as any) as typeof GraphPlanner;
+        this.loopState.taskGraph = DecoratedPlanner.updateNodeStatus(
             this.loopState.taskGraph,
             nodeId,
             status,
@@ -137,6 +142,21 @@ export class AgentController {
                 nodeId: nextNode.id,
                 graph: this.loopState.taskGraph,
             });
+        }
+
+        // Check if strategy switch is needed based on state
+        if (this.strategyEngine.shouldSwitchStrategy()) {
+            const adj = this.strategyEngine.getStrategyAdjustment();
+            this.eventBus.publish('strategy_changed', {
+                reason: adj.reason,
+                disabledTools: adj.disableTools
+            });
+            this.conversation.push({
+                role: 'user',
+                content: adj.injectInstruction
+            });
+            this.log(`Strategy Changed: ${adj.reason}. Instruction: ${adj.injectInstruction}`);
+            this.strategyEngine.resetStrategyState();
         }
 
         return false;
@@ -201,6 +221,7 @@ export class AgentController {
             const results = await performSemanticSearch(goal, this.toolContext.cwd, this.toolContext.cwd, 5, this.toolContext.logger);
 
             if (!results || results.length === 0) {
+                this.strategyEngine.recordSemanticNoResult(goal);
                 return '[Context: No relevant code context found. If you are starting a new project in an empty folder, use bootstrapProject immediately. Do not attempt to search further.]';
             }
 
@@ -249,7 +270,8 @@ export class AgentController {
         this.currentRetries = 0;
         this.loopState.stepCount = 0;
         // Initialize a simple task graph for this goal (Phase B).
-        const graph = GraphPlanner.createInitialGraph(goal);
+        const DecoratedPlanner = applyPlannerDecorators(GraphPlanner as any) as typeof GraphPlanner;
+        const graph = DecoratedPlanner.createInitialGraph(goal);
         this.loopState.taskGraph = graph;
         this.loopState.currentNodeId = graph.nodes[0]?.id ?? null;
         this.loopState.nodeRetries = {};
@@ -260,9 +282,9 @@ export class AgentController {
         });
 
         this.log(`Starting execution for goal: ${goal}`);
+        let isDone = false;
 
         try {
-            let isDone = false;
 
             const contextStep = this.addStep('action', 'Scanning codebase for relevant context...', {});
             this.conversation = await this.formatAgentPrompt(goal);
@@ -403,6 +425,12 @@ export class AgentController {
                                 continue;
                             }
 
+                            this.strategyEngine.recordToolCall(toolCall.name, toolCall.parameters);
+
+                            if (this.strategyEngine.isToolDisabled(toolCall.name)) {
+                                throw new Error("tool_disabled_by_strategy");
+                            }
+
                             const result = await executeTool(toolCall, this.toolContext);
                             this.state.lastToolOutput = JSON.stringify(result);
 
@@ -445,6 +473,12 @@ export class AgentController {
                                 toolName: toolCall.name,
                                 message: error.message,
                             });
+
+                            this.strategyEngine.recordToolFailure(toolCall.name);
+                            if (toolCall.name === 'applyPatch') {
+                                this.strategyEngine.recordPatchFailure(toolCall.parameters?.filePath || 'unknown');
+                            }
+
                             if (nodeId) {
                                 this.loopState.lastFailedToolSignatureByNode[nodeId] = signature;
                                 this.incrementNodeRetry(nodeId);
@@ -518,9 +552,9 @@ export class AgentController {
         }
 
         if (this.events.onTaskComplete) {
-            this.events.onTaskComplete({ success: this.state.status === 'success', state: this.state });
+            this.events.onTaskComplete({ success: this.state.status === 'success' || isDone, state: this.state });
         }
 
-        return { success: this.state.status === 'success', state: this.state };
+        return { success: this.state.status === 'success' || isDone, state: this.state };
     }
 }

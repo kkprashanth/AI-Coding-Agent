@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Bot, User } from 'lucide-react';
+import { DiffPreview } from './DiffPreview';
 
 interface ChatMessage {
     role: 'user' | 'agent';
@@ -15,6 +16,7 @@ export function ChatPanel({ rootPath }: ChatPanelProps) {
     const [input, setInput] = useState('');
     const [running, setRunning] = useState(false);
     const [currentAction, setCurrentAction] = useState('thinking...');
+    const [pendingDiff, setPendingDiff] = useState<any | null>(null);
     const bottomRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -46,6 +48,12 @@ export function ChatPanel({ rootPath }: ChatPanelProps) {
                 document.dispatchEvent(new Event('open-settings'));
             }
         });
+
+        if (window.agent.onPatchPreview) {
+            window.agent.onPatchPreview((payload: any) => {
+                setPendingDiff(payload);
+            });
+        }
     }, []);
 
     const handleSend = async () => {
@@ -134,7 +142,7 @@ export function ChatPanel({ rootPath }: ChatPanelProps) {
                     </div>
                 ))}
 
-                {running && (
+                {running && !pendingDiff && (
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                         <div style={{ marginTop: 2 }}>
                             <Bot size={16} color="#c586c0" />
@@ -143,6 +151,20 @@ export function ChatPanel({ rootPath }: ChatPanelProps) {
                             {currentAction}
                         </div>
                     </div>
+                )}
+
+                {pendingDiff && (
+                    <DiffPreview
+                        payload={pendingDiff}
+                        onApprove={(patchId) => {
+                            window.agent.approvePatch(patchId);
+                            setPendingDiff(null);
+                        }}
+                        onReject={(patchId) => {
+                            window.agent.rejectPatch(patchId);
+                            setPendingDiff(null);
+                        }}
+                    />
                 )}
 
                 <div ref={bottomRef} />

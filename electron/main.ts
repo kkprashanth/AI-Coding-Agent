@@ -5,9 +5,12 @@ import { AgentController } from '../src/agent/AgentController';
 import { logger } from '../src/utils/logger';
 import { PTY } from './pty';
 import { loadTools } from '../src/tools';
+import { loadSkills } from '../src/skills/loadSkills';
 import { getOllamaConfig, setOllamaConfig, OllamaConfig } from '../src/api/ai';
 import { AdvancedContextEngine } from '../src/context/AdvancedContextEngine';
 import { setEditorState, getEditorState } from '../src/context/EditorStateStore';
+
+import { EventBus } from '../src/events/EventBus';
 
 // Load dot env just in case
 import * as dotenv from 'dotenv';
@@ -92,8 +95,9 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
-    // Initialize tools first so the AI backend has access to them
+    // Initialize tools and skills first so the AI backend has access to them
     await loadTools(path.join(__dirname, '../src/tools'));
+    await loadSkills(path.join(__dirname, '../src/skills'));
 
     createWindow();
 
@@ -124,18 +128,46 @@ app.whenReady().then(async () => {
             }
         }
 
+        const eventBus = new EventBus();
+
+        // IPC Bridge for Phase K
+        eventBus.subscribe('diff_generated', (eventData: any) => {
+            if (mainWindow) {
+                mainWindow.webContents.send('patch:preview', eventData.payload);
+            }
+        });
+
+        // We also need to listen to IPC events from the renderer
+        const onApprove = (_event: any, patchId: string) => {
+            eventBus.publish('patch_approved', { patchId });
+        };
+        const onReject = (_event: any, patchId: string) => {
+            eventBus.publish('patch_rejected', { patchId });
+        };
+
+        ipcMain.on('patch:approve', onApprove);
+        ipcMain.on('patch:reject', onReject);
+
         const agent = new AgentController(toolContext, {
             onLog: (msg) => event.sender.send('agent:log', msg),
             onStepStart: (step) => event.sender.send('agent:step-start', step),
             onStepComplete: (step) => event.sender.send('agent:step-complete', step),
             onError: (err) => event.sender.send('agent:error', err ? err.toString() : 'Unknown error'),
-        }, undefined, contextEngine);
+        }, eventBus, contextEngine);
+
+        // IPC Bridge for Phase K
+        // We already created the eventBus above.
 
         try {
             const result = await agent.executeTask(input);
+            // Cleanup IPC listeners after task finishes
+            ipcMain.removeListener('patch:approve', onApprove);
+            ipcMain.removeListener('patch:reject', onReject);
             return result;
         } catch (e) {
             console.error("Agent runTask error:", e);
+            ipcMain.removeListener('patch:approve', onApprove);
+            ipcMain.removeListener('patch:reject', onReject);
             throw e;
         }
     });

@@ -17,6 +17,7 @@ import { ModeRouter } from './orchestrator/ModeRouter';
 import { logger } from './utils/logger';
 import { analytics } from './utils/analytics';
 import { loadTools, executeTool, getAllTools, getToolsSchema } from './tools';
+import { loadSkills } from './skills/loadSkills';
 import { ToolContext } from './types/tools';
 import {
   initializePermissionConfig,
@@ -44,8 +45,9 @@ export async function startRepl(): Promise<void> {
   // Initialize analytics
   analytics.initialize();
 
-  // Load available tools
+  // Load available tools and skills
   await loadTools();
+  await loadSkills(path.join(__dirname, 'skills'));
   console.log(
     chalk.cyan('Loaded tools: ') +
     getAllTools()

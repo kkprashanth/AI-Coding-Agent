@@ -8,6 +8,10 @@ declare global {
             onStepStart: (cb: (step: any) => void) => void;
             onStepComplete: (cb: (step: any) => void) => void;
             onError: (cb: (err: string) => void) => void;
+            updateEditorState: (payload: any) => void;
+            onPatchPreview: (cb: (payload: any) => void) => void;
+            approvePatch: (patchId: string) => void;
+            rejectPatch: (patchId: string) => void;
         };
         fs: {
             readFile: (path: string) => Promise<string>;

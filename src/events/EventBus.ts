@@ -14,7 +14,10 @@ export type AgentEventType =
   | 'task_complete'
   | 'mode_switched'
   | 'strategy_changed'
-  | 'patch_reverted';
+  | 'patch_reverted'
+  | 'patch_approved'
+  | 'patch_rejected'
+  | 'patch_applied';
 
 export interface AgentEvent<TPayload = any> {
   type: AgentEventType;

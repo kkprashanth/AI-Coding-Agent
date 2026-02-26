@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { v4 as uuidv4 } from 'uuid';
 import { Tool, ToolContext, ToolParameters } from '../types/tools';
 import { SessionMemory } from '../agent/memory';
 
@@ -91,7 +92,63 @@ export const tool: Tool = {
     const baseline = typeof originalContent === 'string' ? originalContent : currentContent;
     const diff = generateDiff(baseline, newContent);
 
+    const isCLI = !process.versions?.electron;
+
+    if (context.eventBus) {
+      const patchId = uuidv4();
+      context.eventBus.publish('diff_generated', {
+        patchId,
+        filePath: resolvedPath,
+        originalContent: baseline,
+        newContent,
+        diff
+      });
+
+      if (!isCLI) {
+        // Wait for approval in Desktop Mode
+        let approved = false;
+        try {
+          approved = await new Promise<boolean>((resolve) => {
+            const onApprove = (payload: any) => {
+              if (payload.patchId === patchId) {
+                cleanup();
+                resolve(true);
+              }
+            };
+            const onReject = (payload: any) => {
+              if (payload.patchId === patchId) {
+                cleanup();
+                resolve(false);
+              }
+            };
+            const unsubApprove = context.eventBus?.subscribe('patch_approved', onApprove);
+            const unsubReject = context.eventBus?.subscribe('patch_rejected', onReject);
+
+            const cleanup = () => {
+              if (unsubApprove) unsubApprove();
+              if (unsubReject) unsubReject();
+            };
+          });
+        } catch (e) {
+          approved = false;
+        }
+
+        if (!approved) {
+          context.eventBus.publish('patch_reverted', { patchId, filePath });
+          return {
+            toolName: 'applyPatch',
+            success: false,
+            error: "user_rejected"
+          };
+        }
+      }
+    }
+
     fs.writeFileSync(resolvedPath, newContent, 'utf8');
+
+    if (context.eventBus) {
+      context.eventBus.publish('patch_applied', { filePath: resolvedPath });
+    }
 
     const additions = diff.split('\n').filter((line) => line.startsWith('+ ')).length;
     const deletions = diff.split('\n').filter((line) => line.startsWith('- ')).length;

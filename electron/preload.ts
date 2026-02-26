@@ -14,7 +14,12 @@ contextBridge.exposeInMainWorld('agent', {
     },
     onError: (callback: (err: string) => void) => {
         ipcRenderer.on('agent:error', (_event, err) => callback(err));
-    }
+    },
+    onPatchPreview: (callback: (payload: { patchId: string, filePath: string, originalContent: string, newContent: string, diff: string }) => void) => {
+        ipcRenderer.on('patch:preview', (_event, payload) => callback(payload));
+    },
+    approvePatch: (patchId: string) => ipcRenderer.send('patch:approve', patchId),
+    rejectPatch: (patchId: string) => ipcRenderer.send('patch:reject', patchId)
 });
 contextBridge.exposeInMainWorld('fs', {
     readFile: (path: string) => ipcRenderer.invoke('fs:readFile', path),
