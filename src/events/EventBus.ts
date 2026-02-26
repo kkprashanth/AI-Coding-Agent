@@ -1,12 +1,20 @@
 export type AgentEventType =
   | 'thinking'
   | 'planning'
+  | 'planning_started'
+  | 'node_started'
+  | 'node_completed'
+  | 'node_failed'
+  | 'graph_completed'
   | 'tool_call'
   | 'tool_output'
   | 'diff_generated'
   | 'error_detected'
   | 'retrying'
-  | 'task_complete';
+  | 'task_complete'
+  | 'mode_switched'
+  | 'strategy_changed'
+  | 'patch_reverted';
 
 export interface AgentEvent<TPayload = any> {
   type: AgentEventType;

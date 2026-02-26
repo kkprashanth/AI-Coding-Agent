@@ -15,7 +15,7 @@ import { performSemanticSearch } from '../tools/semantic-search';
 import * as fs from 'fs';
 import * as path from 'path';
 import { EventBus } from '../events/EventBus';
-import { TaskGraph } from '../planner/TaskGraph';
+import { TaskGraph, TaskNode, getRunnableNodes, isGraphCompleted } from '../planner/TaskGraph';
 import { GraphPlanner } from '../planner/GraphPlanner';
 import { AdvancedContextEngine, EditorLocation } from '../context/AdvancedContextEngine';
 
@@ -31,6 +31,10 @@ export class AgentController {
         stepCount: number;
         maxSteps: number;
         taskGraph: TaskGraph | null;
+        currentNodeId: string | null;
+        nodeRetries: Record<string, number>;
+        maxNodeRetries: number;
+        lastFailedToolSignatureByNode: Record<string, string | undefined>;
     };
     private contextEngine: AdvancedContextEngine;
 
@@ -55,7 +59,87 @@ export class AgentController {
             stepCount: 0,
             maxSteps: 15,
             taskGraph: null,
+            currentNodeId: null,
+            nodeRetries: {},
+            maxNodeRetries: 3,
+            lastFailedToolSignatureByNode: {},
         };
+    }
+
+    private getCurrentNode(): TaskNode | null {
+        if (!this.loopState.taskGraph || !this.loopState.currentNodeId) return null;
+        return (
+            this.loopState.taskGraph.nodes.find(
+                (n) => n.id === this.loopState.currentNodeId,
+            ) || null
+        );
+    }
+
+    private updateNodeStatus(nodeId: string, status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled') {
+        if (!this.loopState.taskGraph) return;
+        this.loopState.taskGraph = GraphPlanner.updateNodeStatus(
+            this.loopState.taskGraph,
+            nodeId,
+            status,
+        );
+    }
+
+    private getCurrentNodeRetryCount(nodeId: string): number {
+        return this.loopState.nodeRetries[nodeId] ?? 0;
+    }
+
+    private incrementNodeRetry(nodeId: string) {
+        const current = this.loopState.nodeRetries[nodeId] ?? 0;
+        this.loopState.nodeRetries[nodeId] = current + 1;
+    }
+
+    private async advanceGraphIfNeeded(): Promise<boolean> {
+        // Returns true if the graph reached a terminal state (success or failure)
+        if (!this.loopState.taskGraph) {
+            return false;
+        }
+
+        if (isGraphCompleted(this.loopState.taskGraph)) {
+            this.state.status = 'success';
+            this.eventBus.publish('graph_completed', {
+                graph: this.loopState.taskGraph,
+            });
+            this.eventBus.publish('task_complete', {
+                success: true,
+                state: this.state,
+                taskGraph: this.loopState.taskGraph,
+            });
+            return true;
+        }
+
+        // If there is no current node or it is not pending/in_progress, pick next runnable node.
+        const current = this.getCurrentNode();
+        if (!current || current.status === 'completed' || current.status === 'failed' || current.status === 'cancelled') {
+            const runnable = getRunnableNodes(this.loopState.taskGraph);
+            if (runnable.length === 0) {
+                // No runnable nodes and graph not completed => treat as failure.
+                this.state.status = 'failed';
+                this.eventBus.publish('graph_completed', {
+                    graph: this.loopState.taskGraph,
+                });
+                this.eventBus.publish('task_complete', {
+                    success: false,
+                    state: this.state,
+                    taskGraph: this.loopState.taskGraph,
+                });
+                return true;
+            }
+
+            const nextNode = runnable[0];
+            this.loopState.currentNodeId = nextNode.id;
+            this.updateNodeStatus(nextNode.id, 'in_progress');
+            this.eventBus.publish('node_started', {
+                nodeId: nextNode.id,
+                graph: this.loopState.taskGraph,
+            });
+        }
+
+        return false;
     }
 
     public setOpenEditors(openEditors: EditorLocation[]) {
@@ -167,7 +251,10 @@ export class AgentController {
         // Initialize a simple task graph for this goal (Phase B).
         const graph = GraphPlanner.createInitialGraph(goal);
         this.loopState.taskGraph = graph;
-        this.eventBus.publish('planning', {
+        this.loopState.currentNodeId = graph.nodes[0]?.id ?? null;
+        this.loopState.nodeRetries = {};
+        this.loopState.lastFailedToolSignatureByNode = {};
+        this.eventBus.publish('planning_started', {
             goal,
             taskGraph: graph,
         });
@@ -180,6 +267,15 @@ export class AgentController {
             const contextStep = this.addStep('action', 'Scanning codebase for relevant context...', {});
             this.conversation = await this.formatAgentPrompt(goal);
             this.updateStep(contextStep.id, {});
+
+            if (this.loopState.taskGraph && this.loopState.currentNodeId) {
+                // Mark initial node as in progress
+                this.updateNodeStatus(this.loopState.currentNodeId, 'in_progress');
+                this.eventBus.publish('node_started', {
+                    nodeId: this.loopState.currentNodeId,
+                    graph: this.loopState.taskGraph,
+                });
+            }
 
             // Main autonomous loop
             while (!isDone && this.state.status === 'running') {
@@ -251,34 +347,62 @@ export class AgentController {
                     });
                 }
 
-                if (response.text.includes('TASK_COMPLETED')) {
-                    this.log('Agent reported task completion.');
-                    isDone = true;
-                    this.state.status = 'success';
-                    // Mark all nodes in the task graph as completed in this simple Phase B implementation.
-                    if (this.loopState.taskGraph) {
-                        this.loopState.taskGraph = {
-                            ...this.loopState.taskGraph,
-                            nodes: this.loopState.taskGraph.nodes.map((n) => ({
-                                ...n,
-                                status: 'completed',
-                            })),
-                        };
+                // Interpret TASK_COMPLETED as completion of the current node (for backward compatibility),
+                // but rely on TaskGraph completion for overall task termination.
+                if (response.text.includes('TASK_COMPLETED') && this.loopState.currentNodeId && this.loopState.taskGraph) {
+                    const currentNode = this.getCurrentNode();
+                    if (currentNode) {
+                        this.log(`Node "${currentNode.description}" reported completion.`);
+                        this.updateNodeStatus(currentNode.id, 'completed');
+                        this.eventBus.publish('node_completed', {
+                            nodeId: currentNode.id,
+                            graph: this.loopState.taskGraph,
+                        });
                     }
-                    this.eventBus.publish('task_complete', {
-                        success: true,
-                        state: this.state,
-                        taskGraph: this.loopState.taskGraph,
-                    });
-                    break;
+                    const finished = await this.advanceGraphIfNeeded();
+                    if (finished) {
+                        isDone = true;
+                        break;
+                    }
                 }
 
                 if (response.toolCalls && response.toolCalls.length > 0) {
                     // Execute one tool at a time logic usually, but here we execute all requested in this turn
                     for (const toolCall of response.toolCalls) {
                         const actionStep = this.addStep('action', `Executing tool: ${toolCall.name}`, { toolCall });
+                        const currentNode = this.getCurrentNode();
+                        const nodeId = currentNode?.id;
+                        const signature =
+                            `${toolCall.name}:${JSON.stringify(toolCall.parameters ?? {})}`;
 
                         try {
+                            // If this exact tool call previously failed for the current node,
+                            // avoid re-executing it to prevent tight failure loops.
+                            if (
+                                nodeId &&
+                                this.loopState.lastFailedToolSignatureByNode[nodeId] === signature
+                            ) {
+                                this.incrementNodeRetry(nodeId);
+                                this.eventBus.publish('error_detected', {
+                                    reason: 'repeated_failed_tool_call',
+                                    toolName: toolCall.name,
+                                    nodeId,
+                                });
+                                if (this.getCurrentNodeRetryCount(nodeId) > this.loopState.maxNodeRetries) {
+                                    this.updateNodeStatus(nodeId, 'failed');
+                                    this.eventBus.publish('node_failed', {
+                                        nodeId,
+                                        graph: this.loopState.taskGraph,
+                                    });
+                                    const finished = await this.advanceGraphIfNeeded();
+                                    if (finished) {
+                                        isDone = true;
+                                    }
+                                    break;
+                                }
+                                continue;
+                            }
+
                             const result = await executeTool(toolCall, this.toolContext);
                             this.state.lastToolOutput = JSON.stringify(result);
 
@@ -321,6 +445,10 @@ export class AgentController {
                                 toolName: toolCall.name,
                                 message: error.message,
                             });
+                            if (nodeId) {
+                                this.loopState.lastFailedToolSignatureByNode[nodeId] = signature;
+                                this.incrementNodeRetry(nodeId);
+                            }
                             // Record error context (best-effort).
                             this.contextEngine.recordToolExecution(toolCall, {
                                 toolName: toolCall.name,
@@ -345,17 +473,17 @@ export class AgentController {
                                 this.conversation.push({ role: 'user', content: delta });
                             }
 
-                            this.currentRetries++;
-                            if (this.currentRetries > this.maxRetries) {
-                                this.log('Max retries exceeded.');
-                                this.state.status = 'failed';
-                                isDone = true;
-                                this.eventBus.publish('error_detected', {
-                                    reason: 'max_retries_exceeded',
-                                    toolName: toolCall.name,
-                                    retries: this.currentRetries,
-                                    maxRetries: this.maxRetries,
+                            if (nodeId && this.getCurrentNodeRetryCount(nodeId) > this.loopState.maxNodeRetries) {
+                                this.log('Max node retries exceeded.');
+                                this.updateNodeStatus(nodeId, 'failed');
+                                this.eventBus.publish('node_failed', {
+                                    nodeId,
+                                    graph: this.loopState.taskGraph,
                                 });
+                                const finished = await this.advanceGraphIfNeeded();
+                                if (finished) {
+                                    isDone = true;
+                                }
                                 break;
                             }
                         }
@@ -367,6 +495,12 @@ export class AgentController {
                         role: 'user',
                         content: "You didn't call any tools. Please call a tool to make progress, or explicitly respond with 'TASK_COMPLETED' if the goal is achieved."
                     });
+                }
+
+                // After each iteration, check whether the graph has reached a terminal state
+                // and advance to the next runnable node if needed.
+                if (await this.advanceGraphIfNeeded()) {
+                    isDone = true;
                 }
             }
         } catch (err) {
