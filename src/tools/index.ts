@@ -150,10 +150,13 @@ function getPermissionTypeForTool(toolName: string): PermissionType {
     case 'createFile':
     case 'fileSearch':
     case 'ripgrepSearch':
+    case 'OpenFileContext':
       return PermissionType.FileSystem;
     case 'execute_command':
     case 'bootstrapProject':
     case 'globalRefactor':
+    case 'RunTests':
+    case 'LintProject':
       return PermissionType.ShellCommand;
     case 'semanticEmbed':
     case 'semanticSearch':

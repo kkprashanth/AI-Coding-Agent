@@ -7,6 +7,7 @@ import { PTY } from './pty';
 import { loadTools } from '../src/tools';
 import { getOllamaConfig, setOllamaConfig, OllamaConfig } from '../src/api/ai';
 import { AdvancedContextEngine } from '../src/context/AdvancedContextEngine';
+import { setEditorState, getEditorState } from '../src/context/EditorStateStore';
 
 // Load dot env just in case
 import * as dotenv from 'dotenv';
@@ -141,6 +142,10 @@ app.whenReady().then(async () => {
 
     ipcMain.on('agent:editorState', (_event, payload: { currentFile?: string | null; rootPath?: string; openFiles?: string[]; pinnedFiles?: string[] }) => {
         lastEditorState = payload || {};
+        setEditorState({
+            openFiles: lastEditorState.openFiles || [],
+            cursorPositions: getEditorState().cursorPositions,
+        });
     });
 
     ipcMain.handle('fs:readFile', async (_, filePath: string) => {

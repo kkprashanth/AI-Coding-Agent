@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Tool, ToolContext, ToolParameters } from '../types/tools';
+import { SessionMemory } from '../agent/memory';
 
 function generateDiff(oldContent: string, newContent: string): string {
   const oldLines = oldContent.split('\n');
@@ -100,6 +101,16 @@ export const tool: Tool = {
       contentSizeBytes: newContent.length,
       diffSummary: `${additions} additions, ${deletions} deletions`,
       diff,
+    });
+
+    // Update session state: recentEdits and openFiles.
+    const state = SessionMemory.getSessionState();
+    const absPath = resolvedPath;
+    const recentEdits = [absPath, ...state.recentEdits.filter((p) => p !== absPath)].slice(0, 50);
+    const openFiles = [absPath, ...state.openFiles.filter((p) => p !== absPath)].slice(0, 50);
+    SessionMemory.updateSessionState({
+      recentEdits,
+      openFiles,
     });
 
     return {
