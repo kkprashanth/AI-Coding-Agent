@@ -35,15 +35,44 @@ export default function App() {
     const [rootPath, setRootPath] = useState<string | undefined>(undefined);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [showTerminal, setShowTerminal] = useState(false);
+    const [openFiles, setOpenFiles] = useState<string[]>([]);
+    const [pinnedFiles, setPinnedFiles] = useState<string[]>([]);
 
     const fs = (window as any).fs;
     const menu = (window as any).menu;
+    const agent = (window as any).agent;
+
+    const syncEditorState = (nextCurrentFile: string | null, nextRootPath?: string) => {
+        if (agent?.updateEditorState) {
+            agent.updateEditorState({
+                currentFile: nextCurrentFile,
+                rootPath: nextRootPath ?? rootPath,
+                openFiles,
+                pinnedFiles,
+            });
+        }
+    };
 
     const handleFileSelect = async (path: string) => {
         try {
             const content = await fs.readFile(path);
             setCurrentFile(path);
             setFileContent(content);
+
+            setOpenFiles(prev => {
+                const without = prev.filter(p => p !== path);
+                const next = [path, ...without];
+                // sync with backend using latest openFiles
+                if (agent?.updateEditorState) {
+                    agent.updateEditorState({
+                        currentFile: path,
+                        rootPath,
+                        openFiles: next,
+                        pinnedFiles,
+                    });
+                }
+                return next;
+            });
         } catch (e) {
             console.error('Failed to read file:', path, e);
         }
@@ -65,12 +94,32 @@ export default function App() {
                 setRootPath(path);
                 setCurrentFile(null);
                 setFileContent('');
+                setOpenFiles([]);
+                setPinnedFiles([]);
+                if (agent?.updateEditorState) {
+                    agent.updateEditorState({
+                        currentFile: null,
+                        rootPath: path,
+                        openFiles: [],
+                        pinnedFiles: [],
+                    });
+                }
             });
             menu.onSaveFile(() => {
                 document.dispatchEvent(new Event('menu:save-file'));
             });
         }
     }, [menu]);
+
+    const handleTogglePin = () => {
+        if (!currentFile) return;
+        setPinnedFiles(prev => {
+            const exists = prev.includes(currentFile);
+            const next = exists ? prev.filter(p => p !== currentFile) : [...prev, currentFile];
+            syncEditorState(currentFile, rootPath);
+            return next;
+        });
+    };
 
     React.useEffect(() => {
         const handleOpenSettings = () => setIsSettingsOpen(true);
@@ -130,6 +179,8 @@ export default function App() {
                                 fileContent={fileContent}
                                 onContentChange={setFileContent}
                                 onSave={handleSave}
+                                isPinned={!!currentFile && pinnedFiles.includes(currentFile)}
+                                onTogglePin={handleTogglePin}
                             />
                         </div>
                         {showTerminal && (

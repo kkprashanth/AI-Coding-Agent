@@ -17,6 +17,7 @@ import * as path from 'path';
 import { EventBus } from '../events/EventBus';
 import { TaskGraph } from '../planner/TaskGraph';
 import { GraphPlanner } from '../planner/GraphPlanner';
+import { AdvancedContextEngine, EditorLocation } from '../context/AdvancedContextEngine';
 
 export class AgentController {
     private state: AgentState;
@@ -31,11 +32,19 @@ export class AgentController {
         maxSteps: number;
         taskGraph: TaskGraph | null;
     };
+    private contextEngine: AdvancedContextEngine;
 
-    constructor(toolContext: ToolContext, events: AgentEvents = {}, eventBus?: EventBus) {
+    constructor(
+        toolContext: ToolContext,
+        events: AgentEvents = {},
+        eventBus?: EventBus,
+        contextEngine?: AdvancedContextEngine,
+    ) {
         this.toolContext = toolContext;
         this.events = events;
         this.eventBus = eventBus || new EventBus();
+        this.contextEngine =
+            contextEngine || new AdvancedContextEngine(this.toolContext.cwd, this.toolContext.logger);
         this.state = {
             goal: '',
             status: 'idle',
@@ -47,6 +56,10 @@ export class AgentController {
             maxSteps: 15,
             taskGraph: null,
         };
+    }
+
+    public setOpenEditors(openEditors: EditorLocation[]) {
+        this.contextEngine.setOpenEditors(openEditors);
     }
 
     public getState(): AgentState {
@@ -122,11 +135,12 @@ export class AgentController {
     private async formatAgentPrompt(goal: string): Promise<Message[]> {
         const systemMessage = loadSystemPrompt(this.toolContext.cwd);
 
-        // Build RAG Context block
+        // Build advanced context block (semantic + open files + recents + pinned)
         let contextBlock = '';
         if (this.toolContext.cwd) {
             this.log(`Gathering context for directory: ${this.toolContext.cwd}`);
-            contextBlock = await this.buildRagContext(goal);
+            // Empty directory: context engine returns '' and we proceed directly to tool-based execution.
+            contextBlock = await this.contextEngine.buildInitialContext(goal, { includeSemantic: true });
         }
 
         const userContent = this.toolContext.cwd
@@ -274,6 +288,8 @@ export class AgentController {
                                 toolName: toolCall.name,
                                 result,
                             });
+                            // Feed tool execution into the context engine for dynamic context updates.
+                            this.contextEngine.recordToolExecution(toolCall, result);
 
                             this.conversation.push({
                                 role: 'user',
@@ -287,6 +303,12 @@ export class AgentController {
                                 ]
                             });
 
+                            // If context engine has new guidance/updates, inject it as a lightweight context update.
+                            const delta = await this.contextEngine.buildDeltaContextUpdate();
+                            if (delta) {
+                                this.conversation.push({ role: 'user', content: delta });
+                            }
+
                         } catch (err) {
                             const error = err as Error;
                             this.state.errorsEncountered.push(error);
@@ -298,6 +320,12 @@ export class AgentController {
                                 reason: 'tool_error',
                                 toolName: toolCall.name,
                                 message: error.message,
+                            });
+                            // Record error context (best-effort).
+                            this.contextEngine.recordToolExecution(toolCall, {
+                                toolName: toolCall.name,
+                                success: false,
+                                error: error.message,
                             });
 
                             this.conversation.push({
@@ -311,6 +339,11 @@ export class AgentController {
                                     }
                                 ]
                             });
+
+                            const delta = await this.contextEngine.buildDeltaContextUpdate();
+                            if (delta) {
+                                this.conversation.push({ role: 'user', content: delta });
+                            }
 
                             this.currentRetries++;
                             if (this.currentRetries > this.maxRetries) {

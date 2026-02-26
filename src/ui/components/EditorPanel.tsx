@@ -6,9 +6,11 @@ interface EditorPanelProps {
     fileContent: string;
     onContentChange: (newContent: string) => void;
     onSave: () => void;
+    isPinned?: boolean;
+    onTogglePin?: () => void;
 }
 
-export function EditorPanel({ currentFile, fileContent, onContentChange, onSave }: EditorPanelProps) {
+export function EditorPanel({ currentFile, fileContent, onContentChange, onSave, isPinned, onTogglePin }: EditorPanelProps) {
     React.useEffect(() => {
         const handleMenuSave = () => {
             if (currentFile) onSave();
@@ -50,6 +52,22 @@ export function EditorPanel({ currentFile, fileContent, onContentChange, onSave 
             }}>
                 <span>{currentFile.replace(/\\\\/g, '/').split('/').pop()}</span>
                 <div>
+                    {onTogglePin && (
+                        <button
+                            onClick={onTogglePin}
+                            style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: isPinned ? '#ffd700' : '#888',
+                                cursor: 'pointer',
+                                marginRight: 8,
+                                fontSize: 12,
+                            }}
+                            title={isPinned ? 'Unpin file from context' : 'Pin file for context'}
+                        >
+                            {isPinned ? '★ Pinned' : '☆ Pin'}
+                        </button>
+                    )}
                     <span style={{ fontSize: '10px', marginRight: '10px', color: '#888' }}>Ctrl+S / Cmd+S to save</span>
                     <button
                         onClick={onSave}

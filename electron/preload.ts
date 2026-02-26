@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('agent', {
     runTask: (payload: { input: string, cwd?: string } | string) => ipcRenderer.invoke('agent:runTask', payload),
+    updateEditorState: (payload: { currentFile?: string | null, rootPath?: string, openFiles?: string[], pinnedFiles?: string[] }) => ipcRenderer.send('agent:editorState', payload),
     onLog: (callback: (msg: string) => void) => {
         ipcRenderer.on('agent:log', (_event, msg) => callback(msg));
     },

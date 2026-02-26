@@ -6,6 +6,7 @@ import { logger } from '../src/utils/logger';
 import { PTY } from './pty';
 import { loadTools } from '../src/tools';
 import { getOllamaConfig, setOllamaConfig, OllamaConfig } from '../src/api/ai';
+import { AdvancedContextEngine } from '../src/context/AdvancedContextEngine';
 
 // Load dot env just in case
 import * as dotenv from 'dotenv';
@@ -14,6 +15,7 @@ import * as os from 'os';
 dotenv.config();
 
 let mainWindow: BrowserWindow | null = null;
+let lastEditorState: { currentFile?: string | null; rootPath?: string; openFiles?: string[]; pinnedFiles?: string[] } = {};
 
 process.on('uncaughtException', (err) => {
     try {
@@ -106,12 +108,27 @@ app.whenReady().then(async () => {
 
         const toolContext = { ...baseToolContext, cwd };
 
+        // Build context engine including open editor and pinned file info (best-effort).
+        const contextEngine = new AdvancedContextEngine(toolContext.cwd, toolContext.logger);
+        if (lastEditorState.openFiles && lastEditorState.openFiles.length > 0) {
+            contextEngine.setOpenEditors(
+                lastEditorState.openFiles.map(f => ({ filePath: f })),
+            );
+        } else if (lastEditorState.currentFile) {
+            contextEngine.setOpenEditors([{ filePath: lastEditorState.currentFile }]);
+        }
+        if (lastEditorState.pinnedFiles && lastEditorState.pinnedFiles.length > 0) {
+            for (const f of lastEditorState.pinnedFiles) {
+                contextEngine.pinFile(f);
+            }
+        }
+
         const agent = new AgentController(toolContext, {
             onLog: (msg) => event.sender.send('agent:log', msg),
             onStepStart: (step) => event.sender.send('agent:step-start', step),
             onStepComplete: (step) => event.sender.send('agent:step-complete', step),
             onError: (err) => event.sender.send('agent:error', err ? err.toString() : 'Unknown error'),
-        });
+        }, undefined, contextEngine);
 
         try {
             const result = await agent.executeTask(input);
@@ -120,6 +137,10 @@ app.whenReady().then(async () => {
             console.error("Agent runTask error:", e);
             throw e;
         }
+    });
+
+    ipcMain.on('agent:editorState', (_event, payload: { currentFile?: string | null; rootPath?: string; openFiles?: string[]; pinnedFiles?: string[] }) => {
+        lastEditorState = payload || {};
     });
 
     ipcMain.handle('fs:readFile', async (_, filePath: string) => {

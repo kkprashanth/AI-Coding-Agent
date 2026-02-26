@@ -101,11 +101,30 @@ DO NOT wrap in markdown \`\`\`json block. Just raw JSON output.
         logger.logAction(`Applying ${edits.length} edits...`);
         let log = '';
 
-        // 1. Appy Edits
+        // 1. Apply Edits (diff-first with validation)
         for (const edit of edits) {
             try {
+                // Validate that the file has not changed since edits were planned.
+                const exists = fs.existsSync(edit.filePath);
+                if (!exists) {
+                    log += `Skipped edit for ${edit.filePath}: file no longer exists.\\n`;
+                    continue;
+                }
+
+                const current = fs.readFileSync(edit.filePath, 'utf8');
+                if (current !== edit.originalContent) {
+                    log += `Skipped edit for ${edit.filePath}: on-disk content diverged from planned original content.\\n`;
+                    continue;
+                }
+
+                // Generate a simple diff for logging purposes.
+                const diff = this.generateDiff(edit.originalContent, edit.newContent);
                 fs.writeFileSync(edit.filePath, edit.newContent, 'utf8');
-                log += `Applied edit to ${edit.filePath}\\n`;
+
+                const additions = diff.split('\\n').filter((line) => line.startsWith('+ ')).length;
+                const deletions = diff.split('\\n').filter((line) => line.startsWith('- ')).length;
+
+                log += `Applied edit to ${edit.filePath} (${additions} additions, ${deletions} deletions).\\n`;
             } catch (e: any) {
                 log += `Failed to write ${edit.filePath}: ${e.message}\\n`;
                 // immediate revert of partials is risky, but let's try a full revert if any writing fails
@@ -136,6 +155,32 @@ DO NOT wrap in markdown \`\`\`json block. Just raw JSON output.
             log += 'Reverted all edits cleanly.\\n';
             return { success: false, log };
         }
+    }
+
+    private generateDiff(oldContent: string, newContent: string): string {
+        const oldLines = oldContent.split('\\n');
+        const newLines = newContent.split('\\n');
+        const diff: string[] = [];
+
+        const maxLines = Math.max(oldLines.length, newLines.length);
+
+        for (let i = 0; i < maxLines; i++) {
+            const oldLine = i < oldLines.length ? oldLines[i] : null;
+            const newLine = i < newLines.length ? newLines[i] : null;
+
+            if (oldLine === newLine) {
+                diff.push(`  ${oldLine ?? ''}`);
+            } else {
+                if (oldLine !== null) {
+                    diff.push(`- ${oldLine}`);
+                }
+                if (newLine !== null) {
+                    diff.push(`+ ${newLine}`);
+                }
+            }
+        }
+
+        return diff.join('\\n');
     }
 
     private async revertEdits(edits: RefactorEdit[]): Promise<void> {
